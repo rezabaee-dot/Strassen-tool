@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Straßenklassen-Tool – einfärben, nummerieren, Nutzungsart</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1d2330;--mut:#5b6474;--bd:#d9dde4;--acc:#0f6cbd;--acc2:#e8f1fb}
+@media (prefers-color-scheme:dark){:root{--bg:#15181d;--card:#1f242b;--tx:#e8ebf0;--mut:#a5adba;--bd:#38404b;--acc:#4ea1ff;--acc2:#1d2f45}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--tx)}
+header{background:#1d2330;color:#fff;padding:14px 22px}
+header h1{margin:0;font-size:20px}
+header p{margin:4px 0 0;color:#c9d0dc;font-size:13px}
+main{display:grid;grid-template-columns:360px minmax(0,1fr);gap:16px;padding:16px}
+@media(max-width:980px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;font-weight:600}
+.tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.drop{border:2px dashed #9aa4b5;border-radius:10px;padding:18px 10px;text-align:center;cursor:pointer;color:var(--mut);font-size:13px}
+.drop.over{background:var(--acc2);border-color:var(--acc)}
+button{font:inherit;font-size:13px;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:7px;padding:7px 11px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,.drop:focus-visible{outline:3px solid #8cc3ff;outline-offset:1px}
+button.primary{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600;font-size:16px;width:100%;padding:11px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+label{font-size:13px}
+select,input[type=number],input[type=text]{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--tx)}
+input[type=text]{width:100%}
+.bbox{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.bbox input{width:100%}
+.map-row{display:grid;grid-template-columns:150px 1fr;gap:6px;align-items:center;font-size:12.5px;margin:3px 0}
+.sw{display:inline-block;width:34px;height:12px;border-radius:6px;border:2px solid #222;vertical-align:middle}
+.cls{display:flex;flex-wrap:wrap;gap:6px}
+.cls button{display:flex;align-items:center;gap:6px;font-size:12.5px;padding:5px 8px}
+.cls button.on{outline:3px solid var(--acc)}
+.mode button.on{background:#1d2330;color:#fff}
+.status{font-size:13px;color:var(--mut);min-height:18px;margin-top:8px}
+.status.err{color:#c62828}
+#viewWrap{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px}
+#view{width:100%;height:auto;display:block;border-radius:6px;background:#ddd}
+#placeholder{padding:80px 20px;text-align:center;color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{border:1px solid #bfc5cf;padding:3px 6px;text-align:left;vertical-align:top}
+th{background:#1d2330;color:#fff;position:sticky;top:0}
+.hint{font-size:12px;color:var(--mut);line-height:1.45}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin:4px 2px 8px}
+details summary{cursor:pointer;font-weight:600;font-size:13px}
+.hidden{display:none!important}
+#printArea{display:none}
+@media print{
+  @page{size:A3 landscape;margin:10mm}
+  body{background:#fff;color:#000}
+  header,main{display:none!important}
+  #printArea{display:block}
+  #printArea img{width:100%;height:auto;border:1px solid #000}
+  #printArea h1{font-size:18px;margin:0 0 4px}
+  #printArea .pb{page-break-before:always}
+  #printArea table{font-size:9.5px}
+  #printArea th{position:static}
+  th,td,.sw{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  th{background:#333!important;color:#fff!important}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Straßenklassen-Tool</h1>
+  <p>Straßen nach Klasse einfärben (Autobahn · Bundesstraße · Landstraße · Kreisstraße · Fahrradweg bzw. sonstige), nummerieren und mit Nutzungsart tabellarisch erfassen. Läuft komplett im Browser.</p>
+</header>
+<main>
+<section>
+  <div class="tabs" role="tablist">
+    <button type="button" id="tabOsm" class="on" role="tab" aria-selected="true">OSM-Daten (genau)</button>
+    <button type="button" id="tabShot" role="tab" aria-selected="false">Screenshot</button>
+  </div>
+
+  <!-- ================= OSM PANEL ================= -->
+  <div id="panelOsm">
+    <div class="card">
+      <h2>1. Gebiet laden</h2>
+      <p class="hint"><b>Weg A – Datei:</b> auf openstreetmap.org Gebiet einstellen → „Exportieren“ → <i>map.osm</i> herunterladen und hier ablegen.</p>
+      <div id="osmDrop" class="drop" tabindex="0" role="button" aria-label="OSM-Datei auswählen">.osm-Datei hierher ziehen oder klicken</div>
+      <input type="file" id="osmFile" accept=".osm,.xml,.osm.xml,application/xml,text/xml" hidden>
+      <p class="hint" style="margin-top:12px"><b>Weg B – direkt laden:</b> Link aus der Adresszeile von openstreetmap.org einfügen (z. B. <i>…/#map=16/48.40/10.99</i>) oder Grenzen eintragen.</p>
+      <input type="text" id="osmUrl" placeholder="https://www.openstreetmap.org/#map=16/48.4000/10.9900" aria-label="openstreetmap.org Link">
+      <div class="row"><label>Fenstergröße der Karte [px] <input type="number" id="vpW" value="1600" min="200" max="8000" style="width:70px"> × <input type="number" id="vpH" value="850" min="200" max="8000" style="width:70px"></label>
+      <button type="button" id="fromUrl">Grenzen aus Link</button></div>
+      <div class="bbox">
+        <label>West<input type="number" step="0.0001" id="bW"></label>
+        <label>Süd<input type="number" step="0.0001" id="bS"></label>
+        <label>Ost<input type="number" step="0.0001" id="bE"></label>
+        <label>Nord<input type="number" step="0.0001" id="bN"></label>
+      </div>
+      <div class="row"><button type="button" id="overpass">Daten aus OpenStreetMap laden</button></div>
+    </div>
+    <div class="card">
+      <button class="primary" id="osmRun" type="button" disabled>Bearbeiten</button>
+      <div id="osmStatus" class="status" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h2>2. Korrigieren (optional)</h2>
+      <p class="hint">Klasse wählen, dann auf eine Straße in der Karte klicken – die ganze nummerierte Straße bekommt diese Klasse. „Kein Weg“ blendet sie aus.</p>
+      <div class="cls" data-cls-host></div>
+      <div class="row"><button type="button" id="osmUndo">Rückgängig</button><button type="button" id="osmResetOv">Alle Korrekturen zurücksetzen</button></div>
+    </div>
+    <details class="card">
+      <summary>Einstellungen</summary>
+      <div class="row"><label><input type="checkbox" id="optTiles" checked> OSM-Karte als Hintergrund</label></div>
+      <div class="row"><label><input type="checkbox" id="optFoot" checked> Fußwege, Treppen, Gehwege einbeziehen</label></div>
+      <div class="row"><label><input type="checkbox" id="optService" checked> Zufahrten / Parkplatzgassen einbeziehen</label></div>
+      <div class="row"><label><input type="checkbox" id="optNameSplit"> Klassifizierte Straßen auch bei Namenswechsel neu nummerieren</label></div>
+      <div class="row"><label>Mindestlänge für eigene Nummer [m] <input type="number" id="optMin" value="25" min="0" max="1000" style="width:70px"></label></div>
+      <div class="row"><label>Auflösung (lange Seite) [px] <select id="optRes"><option>2400</option><option selected>3200</option><option>4200</option></select></label></div>
+      <p class="hint">Klasse aus der amtlichen Straßennummer (OSM-Tag <i>ref</i>): A = Autobahn (nur bei highway=motorway/trunk), B = Bundesstraße, L/St/S = Landes-/Staatsstraße, K bzw. Kfz-Kennzeichen (z. B. AIC 25) = Kreisstraße. Alles ohne Straßennummer = Fahrradweg bzw. sonstige.</p>
+    </details>
+  </div>
+
+  <!-- ================= SCREENSHOT PANEL ================= -->
+  <div id="panelShot" class="hidden">
+    <div class="card">
+      <h2>1. Screenshot</h2>
+      <div id="drop" class="drop" tabindex="0" role="button" aria-label="Screenshot auswählen">Bild hierher ziehen, klicken zum Auswählen<br>oder mit <b>Strg+V</b> einfügen</div>
+      <input type="file" id="file" accept="image/*" hidden>
+      <p class="hint">Nur den Kartenbereich von openstreetmap.org (Standard-Stil) ausschneiden (Win+Umschalt+S), ohne Bedienknöpfe. Zoom 15–16. Die Klasse wird hier nur aus der Kartenfarbe geschätzt – für exakte Ergebnisse den Reiter „OSM-Daten“ nutzen.</p>
+    </div>
+    <div class="card">
+      <button class="primary" id="run" type="button" disabled>Bearbeiten</button>
+      <div id="status" class="status" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h2>2. Korrigieren (optional)</h2>
+      <div class="row mode" id="modes">
+        <button type="button" data-m="view" class="on">Ansehen</button>
+        <button type="button" data-m="click">Klick: Stück umfärben</button>
+        <button type="button" data-m="brush">Pinsel</button>
+      </div>
+      <div class="cls" data-cls-host></div>
+      <div class="row"><label>Pinselgröße <input id="brush" type="range" min="2" max="20" value="6"></label>
+        <button type="button" id="undo">Rückgängig</button></div>
+    </div>
+    <details class="card">
+      <summary>Einstellungen</summary>
+      <p class="hint">Zuordnung OSM-Kartenfarbe → Straßenklasse.</p>
+      <div id="mapping"></div>
+      <div class="row"><label>Mindestlänge für Nummer [px] <input id="minlen" type="number" min="4" max="200" value="14" style="width:60px"></label></div>
+      <div class="row"><label>Breite weiße Straße als Tertiary [px] <input id="tertw" type="number" min="0" max="20" value="6" style="width:60px"></label></div>
+      <div class="row"><label>Meter pro Pixel <input id="mpp" type="number" min="0" step="0.01" style="width:80px"></label></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>3. Export</h2>
+    <div class="row"><label style="flex:1">Titel <input id="title" type="text" value="Straßenklassifizierung"></label></div>
+    <div class="row">
+      <button type="button" id="pdf" disabled>PDF (Drucken → „Als PDF speichern“)</button>
+      <button type="button" id="png" disabled>Karte PNG</button>
+      <button type="button" id="csv" disabled>Tabelle CSV</button>
+      <button type="button" id="geojson" disabled>GeoJSON</button>
+    </div>
+  </div>
+</section>
+<section style="min-width:0">
+  <div id="viewWrap">
+    <div class="legend" id="legend"></div>
+    <div id="placeholder">Noch nichts geladen.</div>
+    <canvas id="view" hidden></canvas>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Straßenverzeichnis</h2>
+    <div id="tableWrap" class="hint">Wird nach „Bearbeiten“ erstellt.</div>
+  </div>
+</section>
+</main>
+<div id="printArea"></div>
+<script>
+/* ======================= SHARED ======================= */
+window.APP=(function(){
+'use strict';
+const CLASSES=[
+ {k:0,code:'-',name:'Kein Weg (entfernen)',col:[0,0,0]},
+ {k:1,code:'A',name:'Autobahn',col:[140,35,190]},
+ {k:2,code:'B',name:'Bundesstraße',col:[30,100,230]},
+ {k:3,code:'L',name:'Landstraße',col:[40,170,60]},
+ {k:4,code:'K',name:'Kreisstraße',col:[150,85,30]},
+ {k:5,code:'S',name:'Fahrradweg bzw. sonstige',col:[255,255,255]}
+];
+const $=id=>document.getElementById(id);
+const A={CLASSES,$,mode:'osm',curCls:4,cur:{osm:null,shot:null}};
+A.esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* class buttons in every panel (shared selection) */
+document.querySelectorAll('[data-cls-host]').forEach(host=>{
+  CLASSES.forEach(c=>{
+    const b=document.createElement('button'); b.type='button'; b.dataset.k=c.k;
+    b.innerHTML='<span class="sw" style="background:'+(c.k?`rgb(${c.col})`:'repeating-linear-gradient(45deg,#fff 0 4px,#c00 4px 7px)')+'"></span>'+c.name;
+    if(c.k===A.curCls) b.classList.add('on');
+    b.addEventListener('click',()=>{A.curCls=c.k;document.querySelectorAll('[data-cls-host] button').forEach(x=>x.classList.toggle('on',+x.dataset.k===c.k));});
+    host.appendChild(b);
+  });
+});
+const lg=$('legend');
+CLASSES.slice(1).forEach(c=>{const s=document.createElement('span');s.innerHTML='<span class="sw" style="background:rgb('+c.col+')"></span> '+c.name;lg.appendChild(s);});
+
+/* tabs */
+function setMode(m){
+  A.mode=m;
+  $('tabOsm').classList.toggle('on',m==='osm'); $('tabShot').classList.toggle('on',m==='shot');
+  $('tabOsm').setAttribute('aria-selected',m==='osm'); $('tabShot').setAttribute('aria-selected',m==='shot');
+  $('panelOsm').classList.toggle('hidden',m!=='osm'); $('panelShot').classList.toggle('hidden',m!=='shot');
+  show();
+}
+$('tabOsm').addEventListener('click',()=>setMode('osm'));
+$('tabShot').addEventListener('click',()=>setMode('shot'));
+
+/* viewer + table */
+const view=$('view');
+A.view=view;
+A.showCanvas=function(c){view.hidden=false;$('placeholder').hidden=true;view.width=c.width;view.height=c.height;view.getContext('2d').drawImage(c,0,0);};
+function show(){
+  const r=A.cur[A.mode];
+  ['pdf','png','csv'].forEach(id=>$(id).disabled=!r);
+  $('geojson').disabled=!(r&&r.geojson);
+  if(!r){view.hidden=true;$('placeholder').hidden=false;$('placeholder').textContent='Noch nichts geladen.';$('tableWrap').innerHTML='Wird nach „Bearbeiten“ erstellt.';
+    if(A.mode==='shot'&&A.shotPreview)A.showCanvas(A.shotPreview); if(A.mode==='osm'&&A.osmPreview)A.showCanvas(A.osmPreview); return;}
+  A.showCanvas(r.canvas); buildTable(r);
+}
+A.show=show;
+A.publish=function(mode,r){A.cur[mode]=r; if(A.mode===mode)show();};
+function buildTable(r){
+  const counts={}; r.rowCls.forEach(k=>counts[k]=(counts[k]||0)+1);
+  let h='<p class="hint">'+CLASSES.slice(1).map(c=>`${c.name}: <b>${counts[c.k]||0}</b>`).join(' · ')+'</p>';
+  h+='<div style="max-height:560px;overflow:auto"><table><thead><tr>'+r.header.map(x=>`<th>${A.esc(x)}</th>`).join('')+'</tr></thead><tbody>';
+  r.rows.forEach((row,i)=>{const c=CLASSES[r.rowCls[i]];
+    h+='<tr>'+row.map((v,j)=>j?`<td>${A.esc(v)}</td>`:`<td style="border-left:6px solid ${c.k===5?'#bbb':'rgb('+c.col+')'}"><b>${A.esc(v)}</b></td>`).join('')+'</tr>';});
+  h+='</tbody></table></div>';
+  $('tableWrap').innerHTML=h;
+}
+/* export */
+function dl(name,blob){const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);}
+const fname=ext=>($('title').value||'strassen').replace(/[\\/:*?"<>|]+/g,'_')+ext;
+$('png').addEventListener('click',()=>{const r=A.cur[A.mode];if(!r)return;r.canvas.toBlob(b=>dl(fname('.png'),b),'image/png');});
+$('csv').addEventListener('click',()=>{const r=A.cur[A.mode];if(!r)return;
+  const t='\ufeff'+[r.header,...r.rows].map(x=>x.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+  dl(fname('.csv'),new Blob([t],{type:'text/csv;charset=utf-8'}));});
+$('geojson').addEventListener('click',()=>{const r=A.cur[A.mode];if(!r||!r.geojson)return;dl(fname('.geojson'),new Blob([JSON.stringify(r.geojson)],{type:'application/geo+json'}));});
+$('pdf').addEventListener('click',()=>{
+  const r=A.cur[A.mode]; if(!r)return; const pa=$('printArea'); const title=A.esc($('title').value||'Straßenklassifizierung');
+  const leg=CLASSES.slice(1).map(c=>`<span style="margin-right:16px"><span class="sw" style="background:rgb(${c.col})"></span> ${c.name}</span>`).join('');
+  let h=`<h1>${title}</h1><div style="font-size:11px;margin-bottom:6px">${leg}</div><img alt="Karte" src="${r.canvas.toDataURL('image/png')}"><p style="font-size:9px">${A.esc(r.note||'')}</p>`;
+  h+=`<div class="pb"><h1>Straßenverzeichnis – ${title}</h1><table><thead><tr>${r.header.map(x=>`<th>${A.esc(x)}</th>`).join('')}</tr></thead><tbody>`;
+  r.rows.forEach(row=>{h+='<tr>'+row.map((v,j)=>j?`<td>${A.esc(v)}</td>`:`<td><b>${A.esc(v)}</b></td>`).join('')+'</tr>';});
+  h+='</tbody></table></div>'; pa.innerHTML=h;
+  const im=pa.querySelector('img'); const go=()=>setTimeout(()=>window.print(),120); if(im.complete)go(); else im.onload=go;
+});
+A.setStatus=function(id,t,err){const e=$(id);e.textContent=t;e.classList.toggle('err',!!err);};
+A.roundRect=function(x,a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath();};
+A.wireDrop=function(el,input,onFile){
+  el.addEventListener('click',()=>input.click());
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click();}});
+  input.addEventListener('change',e=>{if(e.target.files[0])onFile(e.target.files[0]);input.value='';});
+  el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('over');});
+  el.addEventListener('dragleave',()=>el.classList.remove('over'));
+  el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('over');const f=e.dataTransfer.files[0];if(f)onFile(f);});
+};
+return A;
+})();
+
+</script>
+<script>
+
+(function(){
+'use strict';
+/* ---------------- configuration ---------------- */
+const CLASSES=APP.CLASSES;
+// OSM source types
+const SRC=[null,
+ {id:1,name:'Autobahn (rosa/rot)',def:1,use:'Autobahn – Kfz-Fernverkehr'},
+ {id:2,name:'Kraftfahrstraße/Trunk (lachs)',def:2,use:'Kraftfahrstraße – überörtlicher Kfz-Verkehr'},
+ {id:3,name:'Hauptstraße/Primary (orange)',def:2,use:'Hauptverkehrsstraße – überörtlicher Verkehr'},
+ {id:4,name:'Nebenstraße/Secondary (gelb)',def:3,use:'Verbindungsstraße – überörtlicher Verkehr'},
+ {id:5,name:'Breite weiße Straße (Tertiary)',def:4,use:'Verbindungsstraße – zwischenörtlicher Verkehr'},
+ {id:6,name:'Weiße Straße (Gemeinde/Wohn)',def:5,use:'Gemeinde-/Ortsstraße (Erschließung, Kfz)'},
+ {id:7,name:'Feld-/Waldweg (braun gestr.)',def:5,use:'Wirtschaftsweg (land-/forstwirtschaftlich)'},
+ {id:8,name:'Radweg (blau gestr.)',def:5,use:'Radweg / Geh- und Radweg'},
+ {id:9,name:'Fußweg (rot gepunktet)',def:5,use:'Fußweg'}
+];
+const OUT_SCALE=2;
+
+/* ---------------- DOM ---------------- */
+const $=APP.$;
+const view=APP.view;
+let img=null, W=0, H=0, src=null;           // source pixels
+let srcType=null, comp=null, compType=[];    // per pixel source type & component id
+let compOverride=new Map(), brushOv=null;    // overrides
+let textMask=null, finalCls=null, segments=[], outCanvas=null;
+let mode='view', history=[];
+let mapping=SRC.map(s=>s?s.def:0);
+
+/* mapping UI */
+(function(){
+  const m=$('mapping');
+  for(let i=1;i<SRC.length;i++){
+    const r=document.createElement('div'); r.className='map-row';
+    const sel=document.createElement('select'); sel.setAttribute('aria-label',SRC[i].name);
+    for(let c=1;c<CLASSES.length;c++){const o=document.createElement('option');o.value=c;o.textContent=CLASSES[c].name;sel.appendChild(o);}
+    sel.value=String(mapping[i]);
+    sel.addEventListener('change',()=>{mapping[i]=+sel.value; if(srcType) refresh();});
+    const l=document.createElement('span'); l.textContent=SRC[i].name;
+    r.appendChild(l); r.appendChild(sel); m.appendChild(r);
+  }
+  document.querySelectorAll('#modes button').forEach(b=>b.addEventListener('click',()=>{
+    mode=b.dataset.m; document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x===b));
+    view.style.cursor=mode==='view'?'default':'crosshair';
+  }));
+})();
+
+/* ---------------- loading ---------------- */
+APP.wireDrop($('drop'),$('file'),loadFile);
+document.addEventListener('paste',e=>{if(APP.mode!=='shot')return;for(const it of e.clipboardData.items){if(it.type.startsWith('image/')){loadFile(it.getAsFile());break;}}});
+function loadFile(f){
+  if(!f.type.startsWith('image/')){setStatus('Bitte eine Bilddatei wählen.');return;}
+  const url=URL.createObjectURL(f); const im=new Image();
+  im.onload=()=>{img=im; APP.cur.shot=null; setStatus(`Bild geladen: ${im.naturalWidth} × ${im.naturalHeight} px. Jetzt „Bearbeiten“ klicken.`);
+    $('run').disabled=false; showOriginal(); APP.show(); };
+  im.onerror=()=>setStatus('Bild konnte nicht gelesen werden.');
+  im.src=url;
+}
+window.__loadDataURL=function(d){const im=new Image();im.onload=()=>{img=im;$('run').disabled=false;showOriginal();};im.src=d;};
+function showOriginal(){
+  const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);
+  APP.shotPreview=c; if(APP.mode==='shot')APP.showCanvas(c);
+}
+function setStatus(t,e){APP.setStatus('status',t,e);}
+
+/* ---------------- morphology helpers ---------------- */
+function dilate(m,r){ // square (2r+1)
+  if(r<=0) return m.slice();
+  const t=new Uint8Array(W*H), o=new Uint8Array(W*H);
+  for(let y=0;y<H;y++){const b=y*W;let cnt=0;
+    for(let x=-r;x<W;x++){ const a=x+r; if(a<W&&m[b+a])cnt++; const d=x-r-1; if(d>=0&&m[b+d])cnt--; if(x>=0)t[b+x]=cnt>0?1:0; }}
+  for(let x=0;x<W;x++){let cnt=0;
+    for(let y=-r;y<H;y++){ const a=y+r; if(a<H&&t[a*W+x])cnt++; const d=y-r-1; if(d>=0&&t[d*W+x])cnt--; if(y>=0)o[y*W+x]=cnt>0?1:0; }}
+  return o;
+}
+function erode(m,r){const inv=new Uint8Array(W*H);for(let i=0;i<m.length;i++)inv[i]=m[i]?0:1;const d=dilate(inv,r);for(let i=0;i<d.length;i++)d[i]=d[i]?0:1;return d;}
+function closeM(m,r){return erode(dilate(m,r),r);}
+function and(a,b){const o=new Uint8Array(a.length);for(let i=0;i<a.length;i++)o[i]=a[i]&&b[i]?1:0;return o;}
+function or(a,b){const o=new Uint8Array(a.length);for(let i=0;i<a.length;i++)o[i]=a[i]||b[i]?1:0;return o;}
+function not(a){const o=new Uint8Array(a.length);for(let i=0;i<a.length;i++)o[i]=a[i]?0:1;return o;}
+function label(m){ // 8-connected, returns {lab,n,size}
+  const lab=new Int32Array(W*H), st=new Int32Array(W*H); let n=0; const size=[0];
+  for(let i=0;i<m.length;i++){ if(!m[i]||lab[i])continue; n++; let sp=0,c=0; st[sp++]=i; lab[i]=n;
+    while(sp){const p=st[--sp];c++;const x=p%W,y=(p/W)|0;
+      for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=H)continue;
+        for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=W)continue;const q=yy*W+xx;if(m[q]&&!lab[q]){lab[q]=n;st[sp++]=q;}}}}
+    size.push(c);}
+  return {lab,n,size};
+}
+function removeSmall(m,minSize){const L=label(m);const o=new Uint8Array(W*H);for(let i=0;i<m.length;i++)if(m[i]&&L.size[L.lab[i]]>=minSize)o[i]=1;return o;}
+function distT(m){ // chamfer distance inside mask
+  const d=new Float32Array(W*H); const INF=1e9;
+  for(let i=0;i<m.length;i++)d[i]=m[i]?INF:0;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x;if(!d[i])continue;let v=d[i];
+    if(x>0)v=Math.min(v,d[i-1]+1); if(y>0){v=Math.min(v,d[i-W]+1); if(x>0)v=Math.min(v,d[i-W-1]+1.414); if(x<W-1)v=Math.min(v,d[i-W+1]+1.414);} d[i]=v;}
+  for(let y=H-1;y>=0;y--)for(let x=W-1;x>=0;x--){const i=y*W+x;if(!d[i])continue;let v=d[i];
+    if(x<W-1)v=Math.min(v,d[i+1]+1); if(y<H-1){v=Math.min(v,d[i+W]+1); if(x<W-1)v=Math.min(v,d[i+W+1]+1.414); if(x>0)v=Math.min(v,d[i+W-1]+1.414);} d[i]=v;}
+  for(let y=0;y<H;y++){d[y*W]=Math.min(d[y*W],1);d[y*W+W-1]=Math.min(d[y*W+W-1],1);} for(let x=0;x<W;x++){d[x]=Math.min(d[x],1);d[(H-1)*W+x]=Math.min(d[(H-1)*W+x],1);}
+  return d;
+}
+function thin(m){ // Zhang-Suen
+  const s=m.slice(); let list=[]; for(let i=0;i<s.length;i++){const x=i%W,y=(i/W)|0; if(s[i]&&x>0&&y>0&&x<W-1&&y<H-1)list.push(i); else s[i]=0;}
+  let changed=true;
+  while(changed){changed=false;
+    for(let step=0;step<2;step++){const del=[];
+      for(const i of list){ if(!s[i])continue;
+        const p2=s[i-W],p3=s[i-W+1],p4=s[i+1],p5=s[i+W+1],p6=s[i+W],p7=s[i+W-1],p8=s[i-1],p9=s[i-W-1];
+        const B=p2+p3+p4+p5+p6+p7+p8+p9; if(B<2||B>6)continue;
+        const A=(!p2&&p3)+(!p3&&p4)+(!p4&&p5)+(!p5&&p6)+(!p6&&p7)+(!p7&&p8)+(!p8&&p9)+(!p9&&p2); if(A!==1)continue;
+        if(step===0){if(p2*p4*p6)continue;if(p4*p6*p8)continue;}else{if(p2*p4*p8)continue;if(p2*p6*p8)continue;}
+        del.push(i);}
+      if(del.length){changed=true;for(const i of del)s[i]=0;}}
+    list=list.filter(i=>s[i]);}
+  return s;
+}
+function nbCount(s,i){return s[i-W-1]+s[i-W]+s[i-W+1]+s[i-1]+s[i+1]+s[i+W-1]+s[i+W]+s[i+W+1];}
+
+/* ---------------- analysis ---------------- */
+function analyse(){
+  const N=W*H; const d=src;
+  const R=new Uint8Array(N),G=new Uint8Array(N),Bc=new Uint8Array(N);
+  for(let i=0;i<N;i++){R[i]=d[i*4];G[i]=d[i*4+1];Bc[i]=d[i*4+2];}
+  const near=(i,c,t)=>Math.abs(R[i]-c[0])<=t&&Math.abs(G[i]-c[1])<=t&&Math.abs(Bc[i]-c[2])<=t;
+  const mk=f=>{const m=new Uint8Array(N);for(let i=0;i<N;i++)if(f(i))m[i]=1;return m;};
+  // text
+  textMask=mk(i=>{const mx=Math.max(R[i],G[i],Bc[i]),mn=Math.min(R[i],G[i],Bc[i]);return mx<=150&&mx-mn<=45;});
+  // motorway
+  let motF=removeSmall(mk(i=>R[i]>215&&G[i]>120&&G[i]<172&&Bc[i]>140&&Bc[i]<190&&R[i]-G[i]>50),150);
+  const motZ=dilate(motF,3);
+  let mot=closeM(or(motF,and(motZ,mk(i=>R[i]>175&&R[i]-G[i]>55&&R[i]-Bc[i]>35))),2);
+  // trunk / primary / secondary
+  let trunk=removeSmall(mk(i=>near(i,[249,178,156],14)),120);
+  let prim=removeSmall(mk(i=>near(i,[252,214,164],13)),120);
+  let sec=removeSmall(mk(i=>R[i]>=240&&G[i]>=240&&Bc[i]>=168&&Bc[i]<=205&&!(near(i,[238,240,213],3))),120);
+  trunk=and(closeM(dilate(trunk,1),3),not(mot));
+  prim=and(closeM(dilate(prim,1),3),not(mot));
+  sec=and(closeM(dilate(sec,1),3),not(mot));
+  const major=or(or(mot,trunk),or(prim,sec));
+  // white roads
+  const white=mk(i=>R[i]>=249&&G[i]>=249&&Bc[i]>=249);
+  const halo=dilate(textMask,2);
+  const core=removeSmall(and(white,not(halo)),40);
+  let wroad=removeSmall(and(white,dilate(core,3)),30);
+  wroad=and(wroad,not(dilate(major,1)));
+  // wide white (tertiary)
+  const tw=+$('tertw').value||0; let tert=new Uint8Array(N);
+  if(tw>0){const dt=distT(white); const wide=removeSmall(mk(i=>dt[i]>=tw/2),25); tert=removeSmall(and(dilate(wide,Math.ceil(tw/2)+1),wroad),Math.max(60,tw*15));}
+  wroad=and(wroad,not(tert));
+  // minor ways
+  const majZ=dilate(major,3);
+  let track=removeSmall(mk(i=>!majZ[i]&&R[i]-Bc[i]>45&&G[i]-Bc[i]>30&&R[i]<215&&R[i]>115&&G[i]<200),4);
+  let cyc=removeSmall(mk(i=>Bc[i]-R[i]>70&&Bc[i]-G[i]>70),4);
+  let foot=removeSmall(mk(i=>!motZ[i]&&R[i]>215&&R[i]-G[i]>55&&R[i]-Bc[i]>75&&!(R[i]>235&&G[i]<150&&Bc[i]<70)),3);
+  const hl=mk(i=>R[i]>235&&G[i]<150&&Bc[i]<70); // highlight lines of OSM search
+  const blockM=dilate(or(major,or(wroad,tert)),1);
+  track=and(removeSmall(closeM(dilate(track,1),4),25),not(blockM));
+  cyc=and(removeSmall(closeM(dilate(cyc,1),4),20),not(blockM));
+  foot=and(removeSmall(closeM(dilate(foot,1),4),20),not(blockM));
+  wroad=or(wroad,and(dilate(hl,1),not(major)));
+  // source type map (priority)
+  srcType=new Uint8Array(N);
+  const layers=[[9,foot],[8,cyc],[7,track],[6,wroad],[5,tert],[4,sec],[3,prim],[2,trunk],[1,mot]];
+  for(const [t,m] of layers)for(let i=0;i<N;i++)if(m[i])srcType[i]=t;
+  // components per type
+  comp=new Int32Array(N); compType=[0]; let off=0;
+  for(let t=1;t<=9;t++){const m=mk(i=>srcType[i]===t);const L=label(m);
+    for(let i=0;i<N;i++)if(L.lab[i])comp[i]=L.lab[i]+off;
+    for(let k=0;k<L.n;k++)compType.push(t); off+=L.n;}
+  compOverride=new Map(); brushOv=new Int8Array(N).fill(-1); history=[];
+}
+function computeFinal(){
+  const N=W*H; finalCls=new Uint8Array(N);
+  for(let i=0;i<N;i++){
+    if(brushOv[i]>=0){finalCls[i]=brushOv[i];continue;}
+    const t=srcType[i]; if(!t)continue;
+    const o=compOverride.get(comp[i]); finalCls[i]=o!==undefined?o:mapping[t];
+  }
+}
+/* ---------------- numbering ---------------- */
+function numbering(){
+  const N=W*H; const road=new Uint8Array(N); for(let i=0;i<N;i++)if(finalCls[i])road[i]=1;
+  let sk=thin(closeM(road,1));
+  for(let it=0;it<3;it++){const rm=[];for(let i=0;i<N;i++)if(sk[i]&&nbCount(sk,i)<=1)rm.push(i);for(const i of rm)sk[i]=0;}
+  // class per skeleton pixel (majority in 5x5)
+  const skc=new Uint8Array(N);
+  for(let i=0;i<N;i++){if(!sk[i])continue;const x=i%W,y=(i/W)|0;const cnt=[0,0,0,0,0,0];
+    for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;cnt[finalCls[yy*W+xx]]++;}
+    let b=1;for(let k=1;k<6;k++)if(cnt[k]>cnt[b])b=k; skc[i]=cnt[b]?b:0;}
+  const junc=new Uint8Array(N); for(let i=0;i<N;i++)if(sk[i]&&nbCount(sk,i)>=3)junc[i]=1;
+  const jd=dilate(junc,1);
+  // label branches with same class
+  const lab=new Int32Array(N), st=new Int32Array(N); let n=0; const segs=[];
+  const minLen=Math.max(4,+$('minlen').value||14);
+  // classified roads (A/B/L/K): one number per continuous stretch of the same class (new number where the class changes);
+  // sonstige (S): one number per section between junctions
+  const brk=i=>skc[i]===5&&jd[i];
+  for(let i=0;i<N;i++){ if(!sk[i]||brk(i)||lab[i]||!skc[i])continue; n++; const c=skc[i]; let sp=0; st[sp++]=i; lab[i]=n; const px=[];
+    while(sp){const p=st[--sp];px.push(p);const x=p%W,y=(p/W)|0;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const q=yy*W+xx;
+        if(sk[q]&&!lab[q]&&skc[q]===c&&(c!==5||!jd[q])){lab[q]=n;st[sp++]=q;}}}
+    if(px.length<minLen)continue;
+    // source type majority
+    const tc=new Array(10).fill(0); for(const p of px)tc[srcType[p]]++; let t=1;for(let k=1;k<10;k++)if(tc[k]>tc[t])t=k;
+    let sx=0,sy=0;for(const p of px){sx+=p%W;sy+=(p/W)|0;} sx/=px.length;sy/=px.length;
+    segs.push({cls:c,src:t,px,cx:sx,cy:sy,len:px.length*1.08});
+  }
+  // order
+  const band=Math.max(40,H/6);
+  segs.sort((a,b)=>a.cls-b.cls||Math.floor(a.cy/band)-Math.floor(b.cy/band)||a.cx-b.cx);
+  const cnt={}; for(const s of segs){cnt[s.cls]=(cnt[s.cls]||0)+1; const pre=CLASSES[s.cls].code; s.no=cnt[s.cls]; s.code=pre+'-'+String(s.no).padStart(pre==='S'?3:2,'0');}
+  // grid cell
+  for(const s of segs){s.grid=String.fromCharCode(65+Math.min(7,Math.floor(s.cx/W*8)))+(1+Math.min(5,Math.floor(s.cy/H*6)));}
+  segments=segs;
+}
+/* ---------------- rendering ---------------- */
+function maskCanvas(fn,col,alpha){
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');const id=x.createImageData(W,H);const a=id.data;
+  for(let i=0;i<W*H;i++){if(fn(i)){a[i*4]=col[0];a[i*4+1]=col[1];a[i*4+2]=col[2];a[i*4+3]=alpha;}}
+  x.putImageData(id,0,0);return c;
+}
+function render(){
+  const S=OUT_SCALE, oc=document.createElement('canvas'); oc.width=W*S; oc.height=H*S+0; const x=oc.getContext('2d');
+  // darkened base
+  const base=document.createElement('canvas');base.width=W;base.height=H;const bx=base.getContext('2d');const bd=bx.createImageData(W,H);
+  for(let i=0;i<W*H;i++){const r=src[i*4],g=src[i*4+1],b=src[i*4+2];const gr=0.299*r+0.587*g+0.114*b;
+    bd.data[i*4]=(0.55*gr+0.45*r)*0.5+18;bd.data[i*4+1]=(0.55*gr+0.45*g)*0.5+18;bd.data[i*4+2]=(0.55*gr+0.45*b)*0.5+18;bd.data[i*4+3]=255;}
+  bx.putImageData(bd,0,0);
+  x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high'; x.drawImage(base,0,0,W*S,H*S);
+  const road=new Uint8Array(W*H);for(let i=0;i<W*H;i++)if(finalCls[i])road[i]=1;
+  const cas=dilate(road,1);
+  x.drawImage(maskCanvas(i=>cas[i],[25,25,25],255),0,0,W*S,H*S);
+  for(const k of [1,5,2,3,4]) x.drawImage(maskCanvas(i=>finalCls[i]===k,CLASSES[k].col,255),0,0,W*S,H*S);
+  x.drawImage(maskCanvas(i=>textMask[i]&&finalCls[i]&&finalCls[i]!==5,[255,255,255],255),0,0,W*S,H*S);
+  x.drawImage(maskCanvas(i=>textMask[i]&&!(finalCls[i]&&finalCls[i]!==5),[20,20,20],220),0,0,W*S,H*S);
+  // grid
+  x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=1;x.font=`bold ${11*S}px Segoe UI,Arial`;x.fillStyle='rgba(255,255,255,.8)';
+  for(let c=1;c<8;c++){const gx=c*W*S/8;x.beginPath();x.moveTo(gx,0);x.lineTo(gx,H*S);x.stroke();}
+  for(let r=1;r<6;r++){const gy=r*H*S/6;x.beginPath();x.moveTo(0,gy);x.lineTo(W*S,gy);x.stroke();}
+  for(let c=0;c<8;c++)x.fillText(String.fromCharCode(65+c),c*W*S/8+6*S,14*S);
+  for(let r=0;r<6;r++)x.fillText(String(r+1),4*S,r*H*S/6+28*S);
+  // labels
+  const placed=[];
+  const order=[...segments].sort((a,b)=>(a.cls===5)-(b.cls===5)||b.len-a.len);
+  for(const s of order){
+    const t=s.cls===5?String(s.no):s.code; const fs=(s.cls===5?7.5:9)*S; x.font=`bold ${fs}px Segoe UI,Arial`;
+    const w=x.measureText(t).width+6*S/1.5, h=fs+4*S/1.5;
+    const cand=[...s.px].sort((a,b)=>((a%W-s.cx)**2+(((a/W)|0)-s.cy)**2)-((b%W-s.cx)**2+(((b/W)|0)-s.cy)**2));
+    let pos=null;
+    for(let j=0;j<cand.length;j+=2){const px=(cand[j]%W)*S,py=((cand[j]/W)|0)*S;const bx0=px-w/2,by0=py-h/2;
+      if(bx0<2||by0<2||bx0+w>W*S-2||by0+h>H*S-2)continue;
+      if(placed.every(b=>bx0+w+2<b[0]||bx0>b[2]+2||by0+h+2<b[1]||by0>b[3]+2)){pos=[px,py];break;}}
+    if(!pos){pos=[(cand[0]%W)*S,((cand[0]/W)|0)*S];}
+    placed.push([pos[0]-w/2,pos[1]-h/2,pos[0]+w/2,pos[1]+h/2]);
+    const c=CLASSES[s.cls];
+    x.fillStyle=s.cls===5?'#fff':`rgb(${c.col})`; x.strokeStyle=s.cls===5?'#000':'#fff'; x.lineWidth=1.2*S/2;
+    roundRect(x,pos[0]-w/2,pos[1]-h/2,w,h,3); x.fill(); x.stroke();
+    x.fillStyle=s.cls===5?'#000':'#fff'; x.textAlign='center'; x.textBaseline='middle'; x.fillText(t,pos[0],pos[1]+0.5);
+    x.textAlign='start'; x.textBaseline='alphabetic';
+  }
+  outCanvas=oc;
+}
+function roundRect(x,a,b,w,h,r){x.beginPath();x.moveTo(a+r,b);x.arcTo(a+w,b,a+w,b+h,r);x.arcTo(a+w,b+h,a,b+h,r);x.arcTo(a,b+h,a,b,r);x.arcTo(a,b,a+w,b,r);x.closePath();}
+/* ---------------- table ---------------- */
+function lenTxt(s){const m=parseFloat($('mpp').value);if(!(m>0))return '–';const v=Math.round(s.len*m/10)*10;return v<50?'< 50':v.toLocaleString('de-DE');}
+function tableRows(){return segments.map(s=>[s.code,CLASSES[s.cls].name,SRC[s.src].use,s.grid,lenTxt(s)]);}
+function buildTable(){
+  const header=['Nr.','Klasse','Nutzungsart (aus Kartensignatur)','Planquadrat','Länge ca. [m]'];
+  APP.publish('shot',{canvas:outCanvas,header,rows:tableRows(),rowCls:segments.map(s=>s.cls),
+    note:'Kartengrundlage © OpenStreetMap-Mitwirkende (ODbL). Klassen aus der Kartenfarbe eines Screenshots geschätzt und ggf. manuell korrigiert – amtliche Einstufung prüfen (z. B. BAYSIS). Zahl ohne Präfix im Plan = S-Nummer. Planquadrate A–H / 1–6.'});
+}
+/* ---------------- run / refresh ---------------- */
+function refresh(){ setStatus('Aktualisiere …');
+  setTimeout(()=>{computeFinal();numbering();render();buildTable();
+    setStatus(`Fertig: ${segments.length} nummerierte Abschnitte. Bitte Klassen prüfen und ggf. korrigieren.`);},20);}
+$('run').addEventListener('click',()=>{
+  if(!img)return; $('run').disabled=true; setStatus('Analysiere Karte … (einige Sekunden)');
+  setTimeout(()=>{
+    try{
+      let w=img.naturalWidth,h=img.naturalHeight; const sc=Math.min(1,2600/Math.max(w,h)); W=Math.round(w*sc);H=Math.round(h*sc);
+      const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(img,0,0,W,H);
+      src=x.getImageData(0,0,W,H).data;
+      analyse(); computeFinal(); numbering(); render(); buildTable();
+      setStatus(`Fertig: ${segments.length} nummerierte Abschnitte. Bitte Klassen prüfen und ggf. korrigieren.`);
+    }catch(e){console.error(e);setStatus('Fehler bei der Analyse: '+e.message);}
+    $('run').disabled=false;
+  },30);
+});
+['minlen','tertw'].forEach(id=>$(id).addEventListener('change',()=>{if(!srcType)return; if(id==='tertw'){analyse();} refresh();}));
+$('mpp').addEventListener('input',()=>{if(segments.length&&outCanvas)buildTable();});
+/* ---------------- editing ---------------- */
+function toSrc(e){const r=view.getBoundingClientRect();return [Math.floor((e.clientX-r.left)/r.width*W),Math.floor((e.clientY-r.top)/r.height*H)];}
+function pushHist(){history.push({co:new Map(compOverride),bo:brushOv.slice()});if(history.length>15)history.shift();}
+let painting=false, dirty=false;
+view.addEventListener('pointerdown',e=>{
+  if(APP.mode!=='shot'||!srcType||mode==='view')return; const [x,y]=toSrc(e);
+  if(mode==='click'){
+    let best=-1,bd=1e9; for(let dy=-6;dy<=6;dy++)for(let dx=-6;dx<=6;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const i=yy*W+xx;if(comp[i]&&dx*dx+dy*dy<bd){bd=dx*dx+dy*dy;best=i;}}
+    if(best<0){setStatus('Keine Straße an dieser Stelle gefunden.');return;}
+    pushHist(); compOverride.set(comp[best],APP.curCls); refresh();
+  } else if(mode==='brush'){pushHist(); painting=true; view.setPointerCapture(e.pointerId); paint(x,y);}
+});
+view.addEventListener('pointermove',e=>{if(painting){const [x,y]=toSrc(e);paint(x,y);}});
+view.addEventListener('pointerup',()=>{if(painting){painting=false;if(dirty){dirty=false;refresh();}}});
+function paint(x,y){
+  const r=+$('brush').value; const road=finalCls;
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){if(dx*dx+dy*dy>r*r)continue;const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;const i=yy*W+xx;
+    if(APP.curCls===0){brushOv[i]=0;}
+    else if(srcType[i]||brushOv[i]>0||(dx*dx+dy*dy<=(r*0.45)**2)) brushOv[i]=APP.curCls;}
+  dirty=true;
+  // quick preview
+  const vctx=view.getContext('2d'); const S=OUT_SCALE; vctx.fillStyle=APP.curCls?`rgba(${CLASSES[APP.curCls].col},0.85)`:'rgba(200,0,0,.6)';vctx.beginPath();vctx.arc(x*S,y*S,r*S,0,7);vctx.fill();
+}
+$('undo').addEventListener('click',()=>{const h=history.pop();if(!h){setStatus('Nichts rückgängig zu machen.');return;}compOverride=h.co;brushOv=h.bo;refresh();});
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+})();
+
+</script>
+<script>
+/* ======================= OSM MODULE ======================= */
+(function(){
+'use strict';
+const A=APP, $=A.$, CL=A.CLASSES;
+let DATA=null;          // {nodes:Map(id->[lon,lat]), ways:[], places:[], bounds}
+let BB=null;            // {w,s,e,n}
+let overrides=new Map(), hist=[];
+let tileCache=null;     // {key, canvas, ok, fail}
+let lastRender=null;    // {wayPx:[{wi,pts}], groupOfWay, u}
+const st=(t,e)=>A.setStatus('osmStatus',t,e);
+
+/* ---------- loading ---------- */
+A.wireDrop($('osmDrop'),$('osmFile'),f=>{
+  st('Lese Datei …');
+  f.text().then(t=>ingest(t,'Datei '+f.name)).catch(e=>st('Datei konnte nicht gelesen werden: '+e.message,true));
+});
+function ingest(text,src){
+  try{
+    DATA=parseOSM(text);
+    if(!DATA.ways.length) throw new Error('Keine Straßen (highway) in den Daten gefunden.');
+    if(DATA.bounds){setBB(DATA.bounds);} else if(!validBB(readBB())){setBB(extent());}
+    overrides=new Map(); hist=[]; A.cur.osm=null; A.show();
+    st(`${src}: ${DATA.ways.length} Straßen/Wege geladen. Jetzt „Bearbeiten“ klicken.`);
+    $('osmRun').disabled=false;
+  }catch(e){st(e.message,true);}
+}
+window.__osmIngest=ingest;
+function parseOSM(text){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length||!doc.getElementsByTagName('osm').length) throw new Error('Das ist keine gültige OSM-XML-Datei (.osm).');
+  const nodes=new Map(), places=[];
+  for(const n of doc.getElementsByTagName('node')){
+    const ll=[+n.getAttribute('lon'),+n.getAttribute('lat')]; nodes.set(n.getAttribute('id'),ll);
+    const tg=n.getElementsByTagName('tag'); if(!tg.length)continue;
+    const t={}; for(const x of tg)t[x.getAttribute('k')]=x.getAttribute('v');
+    if(t.place&&t.name&&/^(city|town|village|suburb|hamlet|quarter|neighbourhood|isolated_dwelling|locality)$/.test(t.place)) places.push({name:t.name,type:t.place,ll});
+  }
+  const ways=[];
+  for(const w of doc.getElementsByTagName('way')){
+    const tags={}; for(const t of w.getElementsByTagName('tag'))tags[t.getAttribute('k')]=t.getAttribute('v');
+    if(!tags.highway||/^(proposed|construction|abandoned|razed|disused|platform|bus_stop|elevator|services|rest_area|corridor|raceway|no)$/.test(tags.highway))continue;
+    if(tags.area==='yes'&&tags.highway!=='pedestrian')continue;
+    const nds=[]; for(const nd of w.getElementsByTagName('nd')){const r=nd.getAttribute('ref');if(nodes.has(r))nds.push(r);}
+    if(nds.length<2)continue;
+    ways.push({id:w.getAttribute('id'),tags,nds});
+  }
+  const b=doc.getElementsByTagName('bounds')[0];
+  const bounds=b?{w:+b.getAttribute('minlon'),s:+b.getAttribute('minlat'),e:+b.getAttribute('maxlon'),n:+b.getAttribute('maxlat')}:null;
+  return {nodes,ways,places,bounds};
+}
+function extent(){let w=180,s=90,e=-180,n=-90;for(const wy of DATA.ways)for(const id of wy.nds){const p=DATA.nodes.get(id);w=Math.min(w,p[0]);e=Math.max(e,p[0]);s=Math.min(s,p[1]);n=Math.max(n,p[1]);}return {w,s,e,n};}
+function readBB(){return {w:parseFloat($('bW').value),s:parseFloat($('bS').value),e:parseFloat($('bE').value),n:parseFloat($('bN').value)};}
+function setBB(b){$('bW').value=b.w.toFixed(5);$('bS').value=b.s.toFixed(5);$('bE').value=b.e.toFixed(5);$('bN').value=b.n.toFixed(5);}
+function validBB(b){return [b.w,b.s,b.e,b.n].every(Number.isFinite)&&b.w<b.e&&b.s<b.n&&b.w>=-180&&b.e<=180&&b.s>-85&&b.n<85;}
+
+/* link -> bbox */
+$('fromUrl').addEventListener('click',()=>{
+  const u=$('osmUrl').value.trim();
+  let m=u.match(/bbox=(-?[\d.]+)(?:,|%2C)(-?[\d.]+)(?:,|%2C)(-?[\d.]+)(?:,|%2C)(-?[\d.]+)/i);
+  if(m){setBB({w:+m[1],s:+m[2],e:+m[3],n:+m[4]});st('Grenzen aus Link übernommen.');return;}
+  m=u.match(/map=(\d+(?:\.\d+)?)\/(-?[\d.]+)\/(-?[\d.]+)/)||u.match(/[?&]zoom=(\d+)&lat=(-?[\d.]+)&lon=(-?[\d.]+)/);
+  if(!m){st('Im Link wurde kein „#map=Zoom/Breite/Länge“ gefunden.',true);return;}
+  const z=+m[1],lat=+m[2],lon=+m[3];
+  const W=clamp(+$('vpW').value||1600,200,8000),H=clamp(+$('vpH').value||850,200,8000);
+  const ws=256*Math.pow(2,z); const cx=mx(lon),cy=my(lat);
+  setBB({w:ix(cx-W/2/ws),e:ix(cx+W/2/ws),n:iy(cy-H/2/ws),s:iy(cy+H/2/ws)});
+  st('Grenzen aus Link berechnet. Jetzt „Daten aus OpenStreetMap laden“.');
+});
+$('overpass').addEventListener('click',async()=>{
+  const b=readBB(); if(!validBB(b)){st('Bitte gültige Grenzen (West < Ost, Süd < Nord) angeben.',true);return;}
+  const km2=areaKm2(b); if(km2>60){st(`Gebiet ist sehr groß (${km2.toFixed(0)} km²). Bitte kleiner wählen (max. ca. 60 km²).`,true);return;}
+  const bb=`${b.s},${b.w},${b.n},${b.e}`;
+  const q=`[out:xml][timeout:120];(way["highway"](${bb});node["place"](${bb}););(._;>;);out body;`;
+  const eps=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+  $('overpass').disabled=true;
+  for(const ep of eps){
+    st('Lade Daten von '+new URL(ep).host+' …');
+    try{
+      const r=await fetch(ep,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const t=await r.text(); ingest(t,'OpenStreetMap'); setBB(b); $('overpass').disabled=false; return;
+    }catch(e){/* try next */}
+  }
+  $('overpass').disabled=false;
+  st('Download fehlgeschlagen (Server ausgelastet oder kein Internet). Später erneut versuchen oder Weg A (Datei) nutzen.',true);
+});
+
+/* ---------- geo helpers ---------- */
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function mx(lon){return (lon+180)/360;}
+function my(lat){const s=Math.sin(lat*Math.PI/180);return 0.5-Math.log((1+s)/(1-s))/(4*Math.PI);}
+function ix(x){return x*360-180;}
+function iy(y){return 360/Math.PI*Math.atan(Math.exp((0.5-y)*2*Math.PI))-90;}
+function hav(a,b){const R=6371008.8,t=Math.PI/180;const dl=(b[1]-a[1])*t,dg=(b[0]-a[0])*t;const h=Math.sin(dl/2)**2+Math.cos(a[1]*t)*Math.cos(b[1]*t)*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+function areaKm2(b){return hav([b.w,b.s],[b.e,b.s])*hav([b.w,b.s],[b.w,b.n])/1e6;}
+function clipSeg(p,q,b){ // Liang-Barsky in lon/lat
+  let t0=0,t1=1;const dx=q[0]-p[0],dy=q[1]-p[1];
+  const P=[-dx,dx,-dy,dy],Q=[p[0]-b.w,b.e-p[0],p[1]-b.s,b.n-p[1]];
+  for(let i=0;i<4;i++){if(P[i]===0){if(Q[i]<0)return null;}else{const r=Q[i]/P[i];if(P[i]<0){if(r>t1)return null;if(r>t0)t0=r;}else{if(r<t0)return null;if(r<t1)t1=r;}}}
+  return [[p[0]+t0*dx,p[1]+t0*dy],[p[0]+t1*dx,p[1]+t1*dy]];
+}
+
+/* ---------- classification ---------- */
+const RANKNAME={1:'Autobahn',2:'Bundesstraße',3:'Landstraße',4:'Kreisstraße',5:'Fahrradweg bzw. sonstige'};
+function normRef(r){return r.trim().replace(/\s+/g,' ').replace(/^([A-Za-zÄÖÜ]+)(\d)/,'$1 $2');}
+function refClass(ref,hw){
+  let best=5,bestRef='';
+  for(let r of String(ref||'').split(/[;,]/)){r=normRef(r);if(!r)continue;let c=5;
+    if(/^A \d/.test(r))c=/^(motorway|trunk)/.test(hw)?1:4;          // "A 9" auf Nicht-Autobahn = Kreisstraße Lkr. Augsburg
+    else if(/^B \d/.test(r))c=2;
+    else if(/^(St|L|S|LS) \d/.test(r))c=3;
+    else if(/^K \d/.test(r))c=4;
+    else if(/^E \d/.test(r))c=5;
+    else if(/^[A-ZÄÖÜ]{1,3} \d+/.test(r))c=4;                        // Bayern: Kfz-Kennzeichen, z. B. AIC 25
+    if(c<best){best=c;bestRef=r;}
+  }
+  return {c:best,ref:bestRef};
+}
+function usage(t,c){
+  const hw=t.highway;
+  if(c===1)return /_link$/.test(hw)?'Anschlussstelle / Rampe der Autobahn':'Bundesautobahn – Kfz-Fernverkehr';
+  if(c===2)return 'Bundesstraße – überregionaler Verkehr';
+  if(c===3)return 'Landes-/Staatsstraße – regionaler Verkehr';
+  if(c===4)return 'Kreisstraße – zwischenörtlicher Verkehr';
+  const bike=/^(designated|yes)$/.test(t.bicycle||''), foot=/^(designated|yes)$/.test(t.foot||'');
+  let u;
+  switch(hw.replace(/_link$/,'')){
+    case 'motorway':case 'trunk':case 'primary':case 'secondary':u='Hauptverkehrsstraße ohne Straßennummer';break;
+    case 'tertiary':u='Gemeindestraße mit Verbindungsfunktion';break;
+    case 'unclassified':u='Gemeindeverbindungs-/Nebenstraße';break;
+    case 'residential':u='Anlieger-/Wohnstraße';break;
+    case 'living_street':u='Verkehrsberuhigter Bereich';break;
+    case 'service':u=({driveway:'Grundstückszufahrt',parking_aisle:'Parkplatzfahrgasse',alley:'Gasse',drive_through:'Drive-in-Zufahrt'})[t.service]||'Erschließungs-/Zufahrtsweg';break;
+    case 'track':u='Wirtschaftsweg (Land-/Forstwirtschaft)'+(t.tracktype?` (${t.tracktype})`:'');break;
+    case 'cycleway':u=foot?'Geh- und Radweg':'Radweg';break;
+    case 'footway':u=t.footway==='sidewalk'?'Gehweg (straßenbegleitend)':bike?'Geh- und Radweg':'Fußweg';break;
+    case 'path':u=bike&&foot?'Geh- und Radweg':bike?'Radweg':'Pfad / Fußweg';break;
+    case 'pedestrian':u='Fußgängerzone';break;
+    case 'steps':u='Treppe';break;
+    case 'bridleway':u='Reitweg';break;
+    case 'busway':u='Busstraße';break;
+    default:u='Weg/Straße ('+hw+')';
+  }
+  if(t.access&&/^(no|private|agricultural|forestry|destination)$/.test(t.access))u+=' – Zugang: '+({no:'gesperrt',private:'privat',agricultural:'nur Landwirtschaft',forestry:'nur Forst',destination:'nur Anlieger'})[t.access];
+  return u;
+}
+const FOOTISH=/^(footway|steps|pedestrian|path|bridleway|corridor)$/;
+function classifyAll(){
+  const incFoot=$('optFoot').checked, incSvc=$('optService').checked;
+  const ways=DATA.ways.filter(w=>(incFoot||!FOOTISH.test(w.tags.highway))&&(incSvc||w.tags.highway!=='service'));
+  const nodeWays=new Map();
+  ways.forEach((w,i)=>{const rc=refClass(w.tags.ref,w.tags.highway);w.cls=rc.c;w.cref=rc.ref;w.hint='';
+    if(w.cls===5){
+      if(/^motorway/.test(w.tags.highway)){w.cls=1;}
+      else if(/^(trunk|primary|secondary)$/.test(w.tags.highway)){w.hint=`highway=${w.tags.highway} ohne Straßennummer – Klasse prüfen`;}
+    }
+    for(const n of w.nds){let a=nodeWays.get(n);if(!a)nodeWays.set(n,a=[]);if(a[a.length-1]!==i)a.push(i);}
+  });
+  // links without ref: take best class of connected roads
+  for(let pass=0;pass<3;pass++)ways.forEach(w=>{
+    if(!/_link$/.test(w.tags.highway)||w.cref)return;
+    let best=w.cls===1?1.5:5,ref='';
+    for(const n of [w.nds[0],w.nds[w.nds.length-1]])for(const j of nodeWays.get(n)||[]){const o=ways[j];const oc=o.cls,or=o.cref||o.linkRef||'';if(o!==w&&or&&(oc<best||(oc===1&&w.cls===1))){best=oc;ref=or;}}
+    if(ref){w.cls=Math.floor(best);w.linkRef=ref;}
+  });
+  ways.forEach(w=>{const o=overrides.get(w.id);if(o!==undefined)w.cls=o;w.use=usage(w.tags,w.cls);});
+  return {ways:ways.filter(w=>w.cls>0),nodeWays,allWays:ways};
+}
+/* ---------- grouping (one number per street) ---------- */
+function group(ways){
+  const idx=new Map();ways.forEach((w,i)=>idx.set(w,i));
+  const par=ways.map((_,i)=>i);const f=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i];}return i;};const un=(a,b)=>{a=f(a);b=f(b);if(a!==b)par[b]=a;};
+  const nameSplit=$('optNameSplit').checked;
+  const key=w=>{const r=w.cref||w.linkRef||'';
+    if(w.cls<5)return w.cls+'|'+r+'|'+(nameSplit?(w.tags.name||''):'');
+    return w.tags.name?'5||'+w.tags.name:null;};
+  ways.forEach(w=>w.key=key(w));
+  const nw=new Map(); ways.forEach((w,i)=>{for(const n of w.nds){let a=nw.get(n);if(!a)nw.set(n,a=[]);if(a[a.length-1]!==i)a.push(i);}});
+  for(const [n,list] of nw){
+    if(list.length<2)continue;
+    for(let a=0;a<list.length;a++)for(let b=a+1;b<list.length;b++){
+      const p=ways[list[a]],q=ways[list[b]];
+      if(p.key&&p.key===q.key)un(list[a],list[b]);
+      else if(!p.key&&!q.key&&list.length===2&&p.use===q.use){
+        const endP=p.nds[0]===n||p.nds[p.nds.length-1]===n, endQ=q.nds[0]===n||q.nds[q.nds.length-1]===n;
+        if(endP&&endQ)un(list[a],list[b]);
+      }
+    }
+  }
+  const G=new Map();ways.forEach((w,i)=>{const r=f(i);let g=G.get(r);if(!g)G.set(r,g={ways:[]});g.ways.push(w);w.g=g;});
+  return [...G.values()];
+}
+/* ---------- projection / render ---------- */
+function projector(b,L){
+  const x0=mx(b.w),x1=mx(b.e),y0=my(b.n),y1=my(b.s);
+  const asp=(x1-x0)/(y1-y0); const W=asp>=1?L:Math.round(L*asp), H=asp>=1?Math.round(L/asp):L;
+  const sc=W/(x1-x0);
+  return {W,H,sc,x0,y0,p:ll=>[(mx(ll[0])-x0)*sc,(my(ll[1])-y0)*sc]};
+}
+async function tiles(P,b){
+  const key=[b.w,b.s,b.e,b.n,P.W].join(',');
+  if(tileCache&&tileCache.key===key)return tileCache;
+  const c=document.createElement('canvas');c.width=P.W;c.height=P.H;const x=c.getContext('2d');
+  x.fillStyle='#e9e7df';x.fillRect(0,0,P.W,P.H);
+  let z=Math.round(Math.log2(P.sc/256));z=clamp(z,0,19);
+  let n;for(;;){const ws=256*Math.pow(2,z),tx0=Math.floor(P.x0*ws/256),tx1=Math.floor((P.x0+P.W/P.sc)*ws/256),ty0=Math.floor(P.y0*ws/256),ty1=Math.floor((P.y0+P.H/P.sc)*ws/256);n=(tx1-tx0+1)*(ty1-ty0+1);if(n<=160||z<=1)break;z--;}
+  const ws=256*Math.pow(2,z),k=P.sc/ws;
+  const tx0=Math.floor(P.x0*ws/256),tx1=Math.floor((P.x0+P.W/P.sc)*ws/256),ty0=Math.floor(P.y0*ws/256),ty1=Math.floor((P.y0+P.H/P.sc)*ws/256);
+  let ok=0,fail=0;const jobs=[];
+  for(let tx=tx0;tx<=tx1;tx++)for(let ty=ty0;ty<=ty1;ty++)jobs.push(new Promise(res=>{
+    const im=new Image();im.crossOrigin='anonymous';
+    const t=setTimeout(()=>{fail++;res();},15000);
+    im.onload=()=>{clearTimeout(t);x.drawImage(im,(tx*256-P.x0*ws)*k,(ty*256-P.y0*ws)*k,256*k+0.6,256*k+0.6);ok++;res();};
+    im.onerror=()=>{clearTimeout(t);fail++;res();};
+    im.src=`https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
+  }));
+  await Promise.all(jobs);
+  try{x.getImageData(0,0,1,1);}catch(e){x.fillStyle='#e9e7df';x.fillRect(0,0,P.W,P.H);ok=0;fail=jobs.length;}
+  tileCache={key,canvas:c,ok,fail};return tileCache;
+}
+function niceScale(mpp,maxPx){const t=mpp*maxPx;const p=Math.pow(10,Math.floor(Math.log10(t)));const m=[1,2,5].reverse().find(v=>v*p<=t)||1;return m*p;}
+async function run(){
+  const b=readBB(); if(!DATA){st('Bitte zuerst Daten laden.',true);return;}
+  if(!validBB(b)){st('Ungültige Grenzen.',true);return;}
+  BB=b; $('osmRun').disabled=true; st('Klassifiziere …');
+  try{
+    const L=+$('optRes').value||3200; const P=projector(b,L); const u=Math.max(P.W,P.H)/1850;
+    const {ways}=classifyAll(); const groups=group(ways);
+    // geometry, lengths, place
+    const minLen=Math.max(0,+$('optMin').value||0);
+    const pl=DATA.places.map(p=>({...p,r:({city:6000,town:2500,suburb:1200,quarter:800,village:900,neighbourhood:500,hamlet:400,locality:250,isolated_dwelling:150})[p.type]||500}));
+    for(const g of groups){
+      let len=0,sx=0,sy=0,best=null,bestLen=-1;const uses=new Map(),hws=new Set();g.hint='';
+      for(const w of g.ways){
+        let wl=0;const pts=w.nds.map(id=>DATA.nodes.get(id));
+        for(let i=1;i<pts.length;i++){const c=clipSeg(pts[i-1],pts[i],b);if(!c)continue;const d=hav(c[0],c[1]);wl+=d;sx+=(c[0][0]+c[1][0])/2*d;sy+=(c[0][1]+c[1][1])/2*d;}
+        w.len=wl;len+=wl;uses.set(w.use,(uses.get(w.use)||0)+wl);hws.add(w.tags.highway);if(wl>bestLen){bestLen=wl;best=w;}
+        if(w.hint&&!g.hint)g.hint=w.hint;
+      }
+      g.len=len;g.cls=g.ways[0].cls;g.ref=(g.ways.find(w=>w.cref)||{}).cref||(g.ways.find(w=>w.linkRef)||{}).linkRef||'';
+      const names=[...new Set(g.ways.map(w=>w.tags.name).filter(Boolean))];g.name=names.join(' / ');
+      g.use=[...uses.entries()].sort((a,c)=>c[1]-a[1])[0][0];g.hw=[...hws].join(', ');
+      g.c=len>0?[sx/len,sy/len]:null;g.main=best;
+      if(g.c){let lp='Außenbereich',bd=1e12;for(const p of pl){const d=hav(g.c,p.ll);if(d<p.r&&d<bd){bd=d;lp=p.name;}}g.place=lp;}
+      if(g.cls===4&&g.ways.some(w=>/^A \d/.test(w.cref||'')))g.hint=g.hint||'„A …“ auf Nicht-Autobahn als Kreisstraße gewertet (Lkr. Augsburg) – prüfen';
+    }
+    const vis=groups.filter(g=>g.len>0);
+    const numbered=vis.filter(g=>g.cls<5||g.len>=minLen);
+    // order
+    const nat=(a,c)=>String(a).localeCompare(String(c),'de',{numeric:true});
+    const P0=P.p;numbered.forEach(g=>{const q=P0(g.c);g.px=q;});
+    const band=P.H/6;
+    const placeOrder=new Map();
+    [...new Set(numbered.filter(g=>g.cls===5).map(g=>g.place))].map(n=>{const p=pl.find(x=>x.name===n);return {n,y:p?P0(p.ll)[1]:1e9,x:p?P0(p.ll)[0]:1e9};})
+      .sort((a,c)=>(a.n==='Außenbereich')-(c.n==='Außenbereich')||a.y-c.y||a.x-c.x).forEach((o,i)=>placeOrder.set(o.n,i));
+    numbered.sort((a,c)=>a.cls-c.cls||(a.cls<5?nat(a.ref,c.ref):placeOrder.get(a.place)-placeOrder.get(c.place))||Math.floor(a.px[1]/band)-Math.floor(c.px[1]/band)||a.px[0]-c.px[0]);
+    const cnt={};numbered.forEach(g=>{cnt[g.cls]=(cnt[g.cls]||0)+1;const pre=CL[g.cls].code;g.no=cnt[g.cls];g.code=pre+'-'+String(g.no).padStart(pre==='S'?3:2,'0');});
+    // background
+    let bgInfo='';
+    const out=document.createElement('canvas');out.width=P.W;out.height=P.H;const x=out.getContext('2d');
+    if($('optTiles').checked){st('Lade Kartenhintergrund …');const T=await tiles(P,b);x.drawImage(T.canvas,0,0);if(T.fail)bgInfo=` (${T.fail} Kacheln nicht geladen)`;}
+    else{x.fillStyle='#f2efe9';x.fillRect(0,0,P.W,P.H);}
+    x.globalCompositeOperation='saturation';x.fillStyle='rgba(128,128,128,0.6)';x.fillRect(0,0,P.W,P.H);
+    x.globalCompositeOperation='multiply';x.fillStyle='rgb(120,124,122)';x.fillRect(0,0,P.W,P.H);
+    x.globalCompositeOperation='source-over';
+    // roads
+    const WID={1:9,2:7,3:6,4:6,5:2.8};
+    const wayPx=[];
+    const drawList=vis.flatMap(g=>g.ways).map(w=>{const pts=w.nds.map(id=>P0(DATA.nodes.get(id)));const thin=w.cls===5&&/^(track|path|footway|cycleway|steps|bridleway)$/.test(w.tags.highway);
+      wayPx.push({w,pts});return {w,pts,lay:(+w.tags.layer||0)+(w.tags.bridge?0.5:0)-(w.tags.tunnel?0.5:0),wd:(thin?2.2:WID[w.cls])*u};});
+    const layers=[...new Set(drawList.map(d=>d.lay))].sort((a,c)=>a-c);
+    x.lineCap='round';x.lineJoin='round';
+    const path=pts=>{x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)x.lineTo(pts[i][0],pts[i][1]);};
+    for(const ly of layers){
+      const ds=drawList.filter(d=>d.lay===ly);
+      for(const d of ds){x.strokeStyle='#191919';x.lineWidth=d.wd+2.4*u;path(d.pts);x.stroke();}
+      for(const k of [5,4,3,2,1])for(const d of ds){if(d.w.cls!==k)continue;x.globalAlpha=d.w.tags.tunnel?0.55:1;x.strokeStyle=`rgb(${CL[k].col})`;x.lineWidth=d.wd;path(d.pts);x.stroke();}
+      x.globalAlpha=1;
+    }
+    // grid
+    x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=1;x.font=`bold ${12*u}px Segoe UI,Arial`;x.fillStyle='rgba(255,255,255,.85)';
+    for(let c=1;c<8;c++){const gx=c*P.W/8;x.beginPath();x.moveTo(gx,0);x.lineTo(gx,P.H);x.stroke();}
+    for(let r=1;r<6;r++){const gy=r*P.H/6;x.beginPath();x.moveTo(0,gy);x.lineTo(P.W,gy);x.stroke();}
+    for(let c=0;c<8;c++)x.fillText(String.fromCharCode(65+c),c*P.W/8+6*u,15*u);
+    for(let r=0;r<6;r++)x.fillText(String(r+1),5*u,r*P.H/6+30*u);
+    // labels
+    const placed=[];const fits=(bx)=>bx[0]>2&&bx[1]>2&&bx[2]<P.W-2&&bx[3]<P.H-2&&placed.every(o=>bx[2]+2*u<o[0]||bx[0]>o[2]+2*u||bx[3]+2*u<o[1]||bx[1]>o[3]+2*u);
+    const order=[...numbered].sort((a,c)=>(a.cls===5)-(c.cls===5)||c.len-a.len);
+    for(const g of order){
+      const t=g.cls===5?String(g.no):g.code;const fs=(g.cls===5?8:10)*u;x.font=`bold ${fs}px Segoe UI,Arial`;
+      const bw=x.measureText(t).width+6*u,bh=fs+4*u;
+      // candidate points along geometry (inside canvas)
+      const cand=[];let tot=0;
+      for(const w of g.ways){const pts=w.nds.map(id=>P0(DATA.nodes.get(id)));
+        for(let i=1;i<pts.length;i++){const a=pts[i-1],c=pts[i];const d=Math.hypot(c[0]-a[0],c[1]-a[1]);const n=Math.max(1,Math.floor(d/(6*u)));
+          for(let k=0;k<n;k++){const p=[a[0]+(c[0]-a[0])*k/n,a[1]+(c[1]-a[1])*k/n];if(p[0]>bw&&p[1]>bh&&p[0]<P.W-bw&&p[1]<P.H-bh){cand.push(p);tot+=d/n;}}}}
+      if(!cand.length)continue;
+      const reps=g.cls<5?Math.max(1,Math.min(6,Math.round(tot/(650*u)))):1;
+      const anchors=[];for(let r=0;r<reps;r++)anchors.push(cand[Math.floor((r+0.5)/reps*cand.length)]);
+      // anchors follow drawing order only roughly; refine: centroid for single
+      if(reps===1&&g.px)anchors[0]=g.px;
+      for(const an of anchors){
+        const srt=cand.slice().sort((p,q)=>(p[0]-an[0])**2+(p[1]-an[1])**2-((q[0]-an[0])**2+(q[1]-an[1])**2));
+        let pos=null;for(let j=0;j<srt.length&&j<4000;j+=1){const p=srt[j];const bx=[p[0]-bw/2,p[1]-bh/2,p[0]+bw/2,p[1]+bh/2];if(fits(bx)){pos=p;placed.push(bx);break;}}
+        if(!pos){if(anchors.length>1)continue;pos=srt[0];placed.push([pos[0]-bw/2,pos[1]-bh/2,pos[0]+bw/2,pos[1]+bh/2]);}
+        if(!g.lab)g.lab=pos;
+        const col=CL[g.cls].col;x.fillStyle=g.cls===5?'#fff':`rgb(${col})`;x.strokeStyle=g.cls===5?'#000':'#fff';x.lineWidth=1.1*u;
+        A.roundRect(x,pos[0]-bw/2,pos[1]-bh/2,bw,bh,3*u);x.fill();x.stroke();
+        x.fillStyle=g.cls===5?'#000':'#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(t,pos[0],pos[1]+0.5*u);x.textAlign='start';x.textBaseline='alphabetic';
+      }
+    }
+    // scale bar, north arrow, attribution
+    const latc=(b.s+b.n)/2,mpp=40075016.686*Math.cos(latc*Math.PI/180)/P.sc;const sm=niceScale(mpp,P.W*0.14),sp=sm/mpp;
+    const sx0=14*u,sy0=P.H-26*u;x.fillStyle='rgba(255,255,255,.9)';A.roundRect(x,sx0-6*u,sy0-16*u,sp+60*u,30*u,4*u);x.fill();
+    for(let i=0;i<4;i++){x.fillStyle=i%2?'#fff':'#000';x.fillRect(sx0+i*sp/4,sy0,sp/4,6*u);}x.strokeStyle='#000';x.lineWidth=u;x.strokeRect(sx0,sy0,sp,6*u);
+    x.fillStyle='#000';x.font=`${10*u}px Segoe UI,Arial`;x.fillText('0',sx0-3*u,sy0-4*u);x.fillText((sm>=1000?sm/1000+' km':sm+' m'),sx0+sp-12*u,sy0-4*u);
+    const ax=P.W-30*u,ay=40*u;x.fillStyle='rgba(255,255,255,.9)';A.roundRect(x,ax-16*u,ay-26*u,32*u,48*u,4*u);x.fill();
+    x.fillStyle='#000';x.beginPath();x.moveTo(ax,ay-20*u);x.lineTo(ax-8*u,ay+4*u);x.lineTo(ax,ay-1*u);x.lineTo(ax+8*u,ay+4*u);x.closePath();x.fill();
+    x.font=`bold ${11*u}px Segoe UI,Arial`;x.textAlign='center';x.fillText('N',ax,ay+17*u);x.textAlign='start';
+    const at='© OpenStreetMap-Mitwirkende (ODbL)';x.font=`${9*u}px Segoe UI,Arial`;const aw=x.measureText(at).width;
+    x.fillStyle='rgba(255,255,255,.85)';x.fillRect(P.W-aw-12*u,P.H-15*u,aw+12*u,15*u);x.fillStyle='#222';x.fillText(at,P.W-aw-6*u,P.H-4*u);
+    // table
+    const fmtLen=m=>{const v=Math.round(m/10)*10;return v<10?'< 10':v.toLocaleString('de-DE');};
+    const grid=p=>p?String.fromCharCode(65+clamp(Math.floor(p[0]/P.W*8),0,7))+(1+clamp(Math.floor(p[1]/P.H*6),0,5)):'–';
+    const rows=numbered.map(g=>[g.code,CL[g.cls].name,g.ref||'–',g.name||'–',g.place||'–',g.use,g.hw,fmtLen(g.len),grid(g.lab||g.px),g.hint||'']);
+    const header=['Nr.','Klasse','Straßen-Nr. (ref)','Name','Lage','Nutzungsart','OSM-Typ','Länge im Ausschnitt ca. [m]','Planquadrat','Hinweis'];
+    const geojson={type:'FeatureCollection',features:vis.flatMap(g=>g.ways.map(w=>({type:'Feature',properties:{nr:g.code||'',klasse:CL[g.cls].name,ref:g.ref,name:w.tags.name||'',nutzung:w.use,highway:w.tags.highway,osm_id:'way/'+w.id},geometry:{type:'LineString',coordinates:w.nds.map(id=>DATA.nodes.get(id))}})))};
+    lastRender={wayPx,u};
+    A.publish('osm',{canvas:out,header,rows,rowCls:numbered.map(g=>g.cls),geojson,
+      note:`Kartengrundlage und Daten © OpenStreetMap-Mitwirkende (ODbL), Stand Datenabruf. Klasse aus Straßennummer (ref): A = Autobahn, B = Bundesstraße, L/St/S = Landes-/Staatsstraße, K bzw. Kfz-Kennzeichen = Kreisstraße; ohne Nummer = Fahrradweg bzw. sonstige. Eine Nummer je Straße; neue Nummer bei Klassen-/Straßennummernwechsel. Zahl ohne Präfix im Plan = S-Nummer. Planquadrate A–H / 1–6. Amtliche Einstufung im Zweifel bei der Straßenbauverwaltung prüfen.`});
+    const n=c=>numbered.filter(g=>g.cls===c).length;
+    st(`Fertig: ${numbered.length} Nummern (A ${n(1)} · B ${n(2)} · L ${n(3)} · K ${n(4)} · S ${n(5)})${bgInfo}. Zum Korrigieren auf eine Straße klicken.`);
+  }catch(e){console.error(e);st('Fehler: '+e.message,true);}
+  $('osmRun').disabled=false;
+}
+$('osmRun').addEventListener('click',run);
+['optFoot','optService','optNameSplit','optTiles','optRes'].forEach(id=>$(id).addEventListener('change',()=>{if(A.cur.osm)run();}));
+$('optMin').addEventListener('change',()=>{if(A.cur.osm)run();});
+/* click correction */
+A.view.addEventListener('click',e=>{
+  if(A.mode!=='osm'||!lastRender||!A.cur.osm)return;
+  const r=A.view.getBoundingClientRect();const X=(e.clientX-r.left)/r.width*A.view.width,Y=(e.clientY-r.top)/r.height*A.view.height;
+  let best=null,bd=10*lastRender.u;
+  for(const {w,pts} of lastRender.wayPx)for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];const dx=b[0]-a[0],dy=b[1]-a[1];const L=dx*dx+dy*dy;let t=L?((X-a[0])*dx+(Y-a[1])*dy)/L:0;t=clamp(t,0,1);const d=Math.hypot(a[0]+t*dx-X,a[1]+t*dy-Y);if(d<bd){bd=d;best=w;}}
+  if(!best){st('Keine Straße an dieser Stelle gefunden – genauer auf die Linie klicken.');return;}
+  hist.push(new Map(overrides));if(hist.length>30)hist.shift();
+  for(const w of best.g.ways)overrides.set(w.id,A.curCls);
+  st(`${best.g.code||'Weg'} ${best.g.name?'('+best.g.name+') ':''}→ ${CL[A.curCls].name}. Aktualisiere …`);run();
+});
+$('osmUndo').addEventListener('click',()=>{const h=hist.pop();if(!h){st('Nichts rückgängig zu machen.');return;}overrides=h;run();});
+$('osmResetOv').addEventListener('click',()=>{if(!overrides.size)return;hist.push(new Map(overrides));overrides=new Map();run();});
+})();
+
+</script>
+</body>
+</html>
